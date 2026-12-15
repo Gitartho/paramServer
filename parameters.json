@@ -10,8 +10,7 @@
       "Kp": "/thermal/Kp",
       "Ki": "/thermal/Ki",
       "Kd": "/thermal/Kd",
-      "Cp": "/thermal/Cp",
-      "Extra": "/Extra/Parameter"
+      "Cp": "/thermal/Cp"
     }
   },
   "parameters": [
@@ -27,7 +26,7 @@
     {
       "path": "/thermal/Actual",
       "default": 20,
-      "writable": false,
+      "writable":false,
       "min": 20,
       "max": 100,
       "unit": "°C",
@@ -79,14 +78,6 @@
       "min": 5,
       "max": 100,
       "unit": "J/K"
-    },
-    {
-      "path": "/Extra/Parameter",
-      "default": 1,
-      "writable": true,
-      "min": 0,
-      "max": 200,
-      "unit": "units"
     }
   ]
 }

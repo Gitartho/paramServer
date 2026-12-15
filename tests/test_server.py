@@ -10,7 +10,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 
-class ServerTest(unittest.TestCase):
+class RunningServer(unittest.TestCase):
     def start(self, config=None):
         filename = "parameters.json"
         if config is not None:
@@ -47,6 +47,8 @@ class ServerTest(unittest.TestCase):
         except HTTPError as error:
             return error.code
 
+
+class ServerTest(RunningServer):
     def test_custom_tree_without_controller(self):
         self.start([
             {"path": "/line/a/speed", "default": 15, "min": 0, "max": 30, "writable": True},

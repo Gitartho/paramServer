@@ -1,0 +1,122 @@
+* { box-sizing:border-box }
+:root {
+  --ink:#19263b; --muted:#5e6d83; --edge:#dfe5ee; --blue:#2459d3; --light:#edf3ff;
+  font:14px/1.4 system-ui,sans-serif; color:var(--ink); background:#f3f6fa;
+  font-variant-numeric:tabular-nums;
+}
+body, h1, h2 { margin:0 }
+button, input, select { font:inherit; color:inherit; min-width:0 }
+button, select, input[type=color], input[type=checkbox], summary { cursor:pointer }
+button, select, .field, .controls label span {
+  background:white; border:1px solid #d4dce8; border-radius:7px;
+}
+svg {
+  fill:none; stroke:currentColor; stroke-linecap:round; stroke-linejoin:round;
+  stroke-width:1.9; width:17px; height:17px; flex-shrink:0;
+}
+.bar, button, .heading, .help, .field, summary, .caption, .controls, .controls label,
+.controls label span, #legend, #status, .name, .seriesRow { display:flex; align-items:center; gap:8px }
+button { padding:8px 12px; font-size:13px; font-weight:550; justify-content:center }
+button:hover, button[aria-expanded=true] { color:var(--blue); background:var(--light) }
+button:disabled { cursor:default; opacity:.55 }
+button.text { color:var(--blue); border:none; padding:5px 7px; margin-left:auto }
+:focus-visible { outline:2px solid #4276ea; outline-offset:2px }
+header { background:white; border-bottom:1px solid var(--edge) }
+header .bar, main { max-width:1600px; padding:0 3vw; margin:auto }
+header .bar { height:72px; gap:11px }
+.logo { display:grid; place-items:center; background:var(--blue); border-radius:10px; padding:6px }
+.logo svg { color:white; width:24px; height:24px }
+header strong { font-size:20px; letter-spacing:-.7px }
+h1 { font-size:14px; color:var(--muted); font-weight:500; border-left:1px solid var(--edge); padding-left:20px; margin-left:9px }
+#status { margin-left:auto; font-size:13px; font-weight:550; color:#a44d08 }
+#status::before { content:""; width:8px; height:8px; border-radius:100%; background:currentColor; box-shadow:0 0 0 4px #fff0dd }
+#status.online { color:#097957 }
+#status.online::before { background:#17ac79; box-shadow:0 0 0 4px #e1f7ef }
+main { display:grid; grid-template-columns:1fr 1fr; gap:22px; padding-block:28px }
+section {
+  display:flex; flex-direction:column; min-width:0; background:white; border-radius:15px;
+  border:1px solid var(--edge); box-shadow:0 3px 9px #30496a06, 0 1px 2px #30496a06;
+}
+.heading { padding:0 22px; height:72px; border-bottom:1px solid var(--edge); flex-shrink:0 }
+.heading>svg { width:21px; height:21px; color:var(--blue) }
+h2 { font-size:18px; font-weight:650; letter-spacing:-.45px }
+#count { background:#edf1f7; color:#51617a; border-radius:6px; padding:1px 7px; font-size:12px; font-weight:600 }
+.row { display:grid; grid-template-columns:minmax(0,1fr) clamp(124px,13vw,195px) 54px; gap:16px; padding:0 16px 0 24px; align-items:center }
+.columns { height:39px; color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:1px; font-weight:650 }
+.columns span:last-child { text-align:center }
+#folders { overflow:auto; max-height:max(520px,70vh); flex:1 0 auto; scrollbar-width:thin }
+summary { background:#f2f6ff; padding:10px 16px; padding-left:calc(16px + var(--depth) * 18px); font-weight:600; list-style:none; overflow-wrap:anywhere }
+summary::-webkit-details-marker { display:none }
+summary:hover { background:#e9efff }
+summary svg:nth-child(2) { color:var(--blue); fill:#dfeaff; width:19px; height:19px }
+summary svg:first-child { color:#567092; width:15px }
+details[open]>summary svg:first-child { transform:rotate(90deg) }
+summary small { color:var(--muted); font-weight:500 }
+.parameter { border-bottom:1px solid #edf0f5; min-height:54px; padding-block:6px }
+.parameter:hover { background:#f8faff }
+.name { padding-left:min(45%,calc(var(--depth) * 18px + 8px)); overflow-wrap:anywhere; font-weight:500; position:relative }
+details .name::before { content:""; position:absolute; left:min(33%,calc(var(--depth)*18px - 8px)); top:50%; border-bottom:1px solid #cdd7e5; width:10px }
+.name svg { color:#79879d; width:14px }
+.parameter input[type=checkbox] { accent-color:var(--blue); width:17px; height:17px; margin:auto }
+.field { padding:0 10px; height:35px; gap:4px; font-size:14px }
+.field input, .field select, .controls input { width:100%; background:none; outline:none; border:0; padding:0; height:100%; font-variant-numeric:tabular-nums }
+.field small { color:var(--muted); white-space:nowrap }
+.locked { background:#f5f7fa; border-color:#e9edf3 }
+.locked input { cursor:not-allowed }
+.field:focus-within, .controls label span:focus-within { border-color:var(--blue); box-shadow:0 0 0 3px var(--light) }
+.help, .caption, #summary { font-size:12px; color:var(--muted) }
+.help { border-top:1px solid var(--edge); padding:16px 22px }
+kbd { font:inherit; font-weight:600; padding:1px 6px; border:1px solid var(--edge); border-radius:5px; background:#f7f9fc }
+kbd+kbd { margin-left:10px }
+#chart { position:relative; min-height:590px }
+#pauseButton { margin-left:auto }
+#legend { flex-wrap:wrap; padding:16px 22px; gap:8px 20px; max-height:155px; overflow:auto }
+#legend button { background:none; border:none; padding:2px; overflow-wrap:anywhere; font-weight:500; color:var(--muted) }
+#legend button:hover { color:var(--blue) }
+#legend b { color:var(--ink); white-space:nowrap; font-weight:650 }
+#legend i { width:17px; height:4px; border-radius:3px; flex-shrink:0 }
+.graph { margin:0 12px; position:relative; flex:1; min-height:270px }
+canvas { width:100%; height:100%; position:absolute; cursor:crosshair; touch-action:pan-y }
+#empty { position:absolute; top:46%; width:100%; text-align:center; color:var(--muted); pointer-events:none }
+#tip { pointer-events:none; position:absolute; background:#152539f2; color:white; white-space:pre-line; overflow-wrap:anywhere; max-width:85%; font-size:12px; border-radius:8px; padding:10px; line-height:1.7 }
+.caption { margin:12px 22px 19px; gap:6px; flex-wrap:wrap }
+.caption span { margin-left:auto }
+.export { border-top:1px solid var(--edge); padding:16px 22px; background:#fafbfd; border-radius:0 0 15px 15px }
+.export .bar { height:25px; margin-bottom:10px }
+.export .text { background:none }
+.controls { gap:14px; flex-wrap:wrap }
+.controls label { flex:1; font-size:13px; color:var(--muted); min-width:103px }
+.controls label span { flex:1; height:37px; padding:0 9px }
+.controls input { color:var(--ink); font-size:14px }
+#download { background:var(--blue); color:white; border-color:var(--blue); height:37px }
+#download:hover { background:#1746b5 }
+#summary { margin-top:10px }
+#series { position:absolute; top:61px; right:18px; width:min(370px,94%); border:1px solid var(--edge); border-radius:12px; padding:14px 16px; background:white; box-shadow:0 10px 40px #16305d26; z-index:2 }
+#seriesList { max-height:min(42vh,360px); overflow:auto; font-size:13px }
+.seriesRow { padding:11px 0; border-top:1px solid var(--edge); margin-top:5px }
+.seriesRow span { flex:1; overflow-wrap:anywhere }
+.seriesRow select { padding:6px }
+input[type=color] { width:24px; height:24px; padding:1px; background:none; border:0; flex-shrink:0 }
+input[type=color]::-webkit-color-swatch-wrapper { padding:1px }
+input[type=color]::-webkit-color-swatch { border-radius:6px; border:1px solid #15253926 }
+#notice { position:fixed; bottom:22px; left:50%; transform:translateX(-50%); background:#163149; color:white; padding:12px 20px; border-radius:9px; z-index:4; box-shadow:0 4px 22px #132b4926; width:max-content; max-width:95%; overflow-wrap:anywhere }
+#notice.warning { background:#8b3d0b }
+[hidden] { display:none!important }
+@media(max-width:950px) {
+  main { grid-template-columns:100%; max-width:760px; gap:16px; padding-block:18px }
+  .row { grid-template-columns:1fr minmax(110px,33%) 44px; padding-inline:12px; gap:7px }
+  #chart { min-height:570px }
+}
+@media(max-width:540px) {
+  h1, .heading>svg { display:none }
+  header .bar { height:58px }
+  .heading { padding:0 12px; gap:6px; height:60px }
+  button { padding:7px 9px; gap:5px }
+  .caption, #legend { font-size:11px }
+  .caption { margin-inline:12px }
+  .caption span { margin-left:0 }
+  #legend, .export { padding:12px }
+  .controls { gap:9px }
+  #download { width:100% }
+  #series { top:54px; right:3% }
+}

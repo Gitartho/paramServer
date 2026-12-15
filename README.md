@@ -8,8 +8,28 @@ From the repository root, run `make` to build, `make test` to run integration
 tests and `make run` to start. Open http://127.0.0.1:8080 and press Ctrl+C
 in the terminal to stop. Use `./paramserver parameters.json 8090` for another port.
 
-Change Target and click Set. The chart keeps 60 seconds of samples per tab.
-Select rows to overlay values on a shared scale. Off is 0 and On is 1.
+## Using the dashboard
+
+Expand a folder and edit a live numeric value. Press Enter to save or Esc to
+cancel. On/Off choices apply immediately. Locks mark read-only fields.
+
+Tick a path to plot it. The **Series** popup lets you change colors and assign
+each trace to the left or right axis. Each axis scales to its own visible
+range with 10% padding on each side. Hover over the chart to inspect values.
+
+Each tab keeps the last 60 seconds of browser samples, polled about five times
+per second. **Pause** freezes the plot while parameter values keep updating.
+**Resume** returns to the latest minute and clears the export selection.
+
+Drag across the chart or edit **From** and **To** to freeze and select a
+time range. For example, −15 to −5 selects ten seconds ending five seconds
+before the last plotted sample. **Save CSV** downloads the selected paths
+with UTC timestamps and unrounded values. Off is 0 and On is 1.
+
+Optional browser tests require Google Chrome and Python Playwright. After
+`make`, run `python3 -m pip install playwright` in a virtual environment,
+then `python3 -B tests/test_dashboard.py`. The normal `make test` command
+uses only the Python standard library.
 
 ## Parameter tree
 

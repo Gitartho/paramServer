@@ -29,7 +29,6 @@ struct ThermalPaths {
     std::string ki;
     std::string kd;
     std::string cp;
-    std::string extra;
     std::vector<std::string> inputs;
 };
 
@@ -54,7 +53,6 @@ ThermalPaths resolveThermalPaths(const Json& definitions, const Json& mapping) {
     paths.ki = resolvePath(definitions, mapping, "Ki");
     paths.kd = resolvePath(definitions, mapping, "Kd");
     paths.cp = resolvePath(definitions, mapping, "Cp");
-    paths.extra = resolvePath(definitions, mapping, "Extra");
 
     // Check the allowed ranges so later client writes cannot invalidate the model.
     if (definitions.at(paths.cp).at("min") <= 0 || definitions.at(paths.band).at("min") <= 0) {
@@ -119,7 +117,7 @@ void runThermalControl(std::stop_token stop, Tree& tree, const ThermalPaths& pat
 
         const double updated = advanceTemperature(temperature, heaterOn, Cp);
         temperatureRate = (updated - temperature) / dt;
-        tree.publish({{paths.actual, updated}, {paths.heater, heaterOn}, {paths.extra, updated * 2.0}});
+        tree.publish({{paths.actual, updated}, {paths.heater, heaterOn}});
 
         // Advance the previous deadline so computation time does not accumulate as drift.
         nextDeadline += period;
