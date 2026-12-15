@@ -1,147 +1,83 @@
 <!doctype html>
 <html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Parameter monitor · ParamServer</title>
-<style>
-*{box-sizing:border-box}
-body{background:#eff3f5;color:#193344;font:15px system-ui;margin:4vh auto;padding:0 4%;max-width:1100px}
-header,section,form{display:flex;align-items:center;justify-content:space-between;gap:8px}
-header{color:#486376;font-weight:600}
-article{background:white;border:1px solid #d9e2e6;border-radius:16px;padding:20px;margin:18px 0}
-h1{font-size:clamp(24px,5vw,36px);letter-spacing:-1px;margin-bottom:0}
-h2{font-size:17px;margin:0}
-canvas{width:100%;height:280px}
-small,p{color:#536d7e}
-label{display:inline-flex;align-items:center;gap:5px;margin:10px 14px 10px 0}
-table{width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums}
-td,th{border-top:1px solid #e4eaed;padding:10px 2px}
-th{color:#536d7e;font-size:13px}
-input,button,select{padding:7px;border-radius:6px;border:1px solid #c5d3db;font:inherit}
-input[type=number],select{width:85px}
-button{background:#155769;color:white;cursor:pointer}
-form{justify-content:flex-end}
-article{overflow:auto}
-</style>
-<header>ParamServer <span id="status">Connecting…</span></header>
-<h1>Parameter monitor</h1>
-<article>
-<section><h2>Live trends</h2><small>Last 60 seconds</small></section>
-<div id="legend"></div>
-<canvas aria-label="Selected values over time"></canvas>
-</article>
-<article>
-<h2>Parameters</h2>
-<p>Select paths to plot their values. Use Set to apply a new value.</p>
-<table><thead><tr><th>Plot</th><th>Path</th><th>Live value</th><th style="text-align:right">New value</th></tr></thead><tbody></tbody></table>
-</article>
-<script>
-const $ = selector => document.querySelector(selector)
-const rows = new Map(), samples = [], canvas = $('canvas')
-const api = '/api/parameters'
-function append(parent, tag, text='') {
-  const node = document.createElement(tag)
-  node.textContent = text
-  parent.append(node)
-  return node
-}
-// Build controls once so polling leaves unsaved edits and plot selections intact.
-function setup(data) {
-  for (const [path,p] of Object.entries(data)) {
-    const tr = append($('tbody'),'tr')
-    const check = append(append(tr,'td'),'input')
-    check.type = 'checkbox'
-    check.checked = p.plot === true
-    check.setAttribute('aria-label','Plot '+path)
-    const color = 'hsl('+rows.size*137+' 60% 40%)'
-    check.style.accentColor = color
-    append(tr,'td',path)
-    const live = append(tr,'td')
-    rows.set(path,{check,color,live})
-    check.onchange = draw
-    const cell = append(tr,'td')
-    cell.style.textAlign = 'right'
-    if (!p.writable) {
-      append(cell,'small','Read only')
-      continue
-    }
-    const form = append(cell,'form')
-    const binary = typeof p.value === 'boolean'
-    const input = append(form,binary?'select':'input')
-    input.setAttribute('aria-label',path)
-    if (binary) {
-      input.add(new Option('Off','false'))
-      input.add(new Option('On','true'))
-    } else {
-      Object.assign(input,{type:'number',step:'any',min:p.min,max:p.max,required:true})
-      input.title = p.min+' to '+p.max
-    }
-    input.value = p.value
-    const button = append(form,'button','Set')
-    form.onsubmit = async event => {
-      event.preventDefault()
-      const value = binary ? input.value==='true' : input.valueAsNumber
-      try {
-        const result = await fetch(api,{method:'PUT',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({path,value})})
-        if (!result.ok) throw Error()
-        button.textContent='Saved'
-      } catch { button.textContent='Retry' }
-      setTimeout(()=>button.textContent='Set',1200)
-    }
-  }
-}
-function draw() {
-  const selected = [...rows].filter(([,r])=>r.check.checked)
-  $('#legend').replaceChildren()
-  for (const [path,r] of selected)
-    append($('#legend'),'label','● '+path+'  '+r.live.textContent).style.color=r.color
-  const w=canvas.clientWidth, h=canvas.clientHeight, scale=devicePixelRatio
-  canvas.width=w*scale
-  canvas.height=h*scale
-  const ctx=canvas.getContext('2d')
-  ctx.scale(scale,scale)
-  // All selected paths share a scale. Boolean traces use 0 for off and 1 for on.
-  const values=samples.flatMap(s=>selected.map(([key])=>Number(s.data[key].value)))
-  const low=Math.min(0,...values), high=Math.max(1,...values)*1.1
-  const y=v=>h-30-(v-low)/(high-low)*(h-45)
-  const x=t=>48+(w-68)*(1+t/60)
-  ctx.fillStyle='#526978'
-  ctx.font='12px system-ui'
-  for(let i=0;i<=5;i++){
-    const v=low+(high-low)*i/5
-    ctx.fillText(Number(v.toPrecision(3)),0,y(v)+4)
-    ctx.fillStyle='#e4eaed'
-    ctx.fillRect(48,y(v),w-68,1)
-    ctx.fillStyle='#526978'
-    ctx.fillText(i? -12*i+'s':'now',x(-12*i)-12,h-6)
-  }
-  for(const [key,r] of selected){
-    ctx.strokeStyle=r.color
-    ctx.lineWidth=2.5
-    ctx.beginPath()
-    for(const s of samples)
-      ctx.lineTo(x(s.time-samples.at(-1).time),y(Number(s.data[key].value)))
-    ctx.stroke()
-  }
-}
-async function poll(){
-  try {
-    const data=await (await fetch(api)).json()
-    if(!rows.size) setup(data)
-    for(const [key,p] of Object.entries(data))
-      rows.get(key).live.textContent=typeof p.value==='boolean' ? (p.value?'On':'Off') :
-        Number(p.value.toFixed(2))+' '+(p.unit||'')
-    // Use elapsed time so the chart reflects delays between responses.
-    const time=performance.now()/1000
-    samples.push({time,data})
-    while(samples[0].time<time-60) samples.shift()
-    draw()
-    $('#status').textContent='● Live'
-  } catch { $('#status').textContent='Disconnected' }
-  // Schedule the next poll after this one completes to avoid overlapping requests.
-  setTimeout(poll,200)
-}
-poll()
-</script>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Parameter monitor · ParamServer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/monitor.css">
+  <script type="module" src="/monitor.js"></script>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="wave" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
+    <symbol id="tree" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="6" rx="1.5"/><rect x="12" y="15" width="9" height="6" rx="1.5"/><path d="M6.5 9v7q0 2 2 2H12M10 6h10"/></symbol>
+    <symbol id="folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 15v1"/></symbol>
+    <symbol id="plot" viewBox="0 0 24 24"><path d="M3 3v18h18M7 15l5-7 4 4 5-8"/></symbol>
+    <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h3m4 0h11M3 17h11m4 0h3"/><circle cx="8" cy="7" r="2.4"/><circle cx="16" cy="17" r="2.4"/></symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l13-8z" fill="currentColor"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="save" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></symbol>
+  </svg>
+  <header>
+    <div class="bar">
+      <div class="logo"><svg><use href="#wave"/></svg></div>
+      <strong>ParamServer</strong><h1>Parameter monitor</h1>
+      <span id="status" role="status">Connecting</span>
+    </div>
+  </header>
+  <main>
+    <section aria-labelledby="parameters">
+      <div class="heading">
+        <svg><use href="#tree"/></svg>
+        <h2 id="parameters">Parameters</h2><span id="count">0</span>
+        <button id="collapse" class="text" disabled>Collapse all</button>
+      </div>
+      <div class="row columns"><span>Parameter</span><span>Value</span><span>Plot</span></div>
+      <div id="folders">Waiting for parameters…</div>
+      <div class="help"><kbd>Enter</kbd> Apply value <kbd>Esc</kbd> Cancel edit</div>
+    </section>
+    <section id="chart" aria-labelledby="chartTitle">
+      <div class="heading">
+        <svg><use href="#plot"/></svg>
+        <h2 id="chartTitle">Live plot</h2>
+        <button id="pauseButton" disabled><svg><use href="#pause"/></svg><span>Pause</span></button>
+        <button id="settings" aria-expanded="false" aria-controls="series">
+          <svg><use href="#sliders"/></svg>Series
+        </button>
+      </div>
+      <div id="series" role="dialog" aria-label="Plot settings" hidden>
+        <div class="bar">
+          <strong>Plot settings</strong>
+          <button class="text" id="closeSettings" aria-label="Close settings"><svg><use href="#close"/></svg></button>
+        </div>
+        <div id="seriesList"></div>
+      </div>
+      <div id="legend"></div>
+      <div class="graph">
+        <canvas aria-label="Parameter values over the last 60 seconds"></canvas>
+        <div id="tip" hidden></div>
+        <div id="empty">Tick a parameter to plot it here.</div>
+      </div>
+      <div class="caption"><svg><use href="#clock"/></svg>60 s window<span>Drag on the plot to select a range</span></div>
+      <div class="export">
+        <div class="bar">
+          <strong>Export range</strong>
+          <button id="reset" class="text" hidden>Clear selection</button>
+        </div>
+        <div class="controls">
+          <label>From <span><input id="from" type="number" min="-60" max="0" step="any" value="-60">s</span></label>
+          <label>To <span><input id="to" type="number" min="-60" max="0" step="any" value="0">s</span></label>
+          <button id="download" disabled><svg><use href="#save"/></svg>Save CSV</button>
+        </div>
+        <div id="summary" aria-live="off"></div>
+      </div>
+    </section>
+  </main>
+  <div id="notice" role="alert" hidden></div>
+</body>
 </html>
