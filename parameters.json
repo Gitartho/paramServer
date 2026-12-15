@@ -10,7 +10,8 @@
       "Kp": "/thermal/Kp",
       "Ki": "/thermal/Ki",
       "Kd": "/thermal/Kd",
-      "Cp": "/thermal/Cp"
+      "Cp": "/thermal/Cp",
+      "Extra": "/Extra/Parameter"
     }
   },
   "parameters": [
@@ -84,7 +85,7 @@
       "default": 1,
       "writable": true,
       "min": 0,
-      "max": 10,
+      "max": 200,
       "unit": "units"
     }
   ]

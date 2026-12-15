@@ -14,69 +14,92 @@ class Tree {
     Json entries = Json::object();
 
     // The default determines the type for both client writes and task publications.
-    static bool valid(const Json& p, const Json& value) {
-        if (p.at("default").is_boolean())
+    static bool valid(const Json& parameter, const Json& value) {
+        if (parameter.at("default").is_boolean()) {
             return value.is_boolean();
-        return value.is_number() && value >= p.at("min") && value <= p.at("max");
+        }
+        return value.is_number() && value >= parameter.at("min") && value <= parameter.at("max");
     }
 
 public:
     explicit Tree(const Json& config) {
-        if (!config.is_array())
+        if (!config.is_array()) {
             throw std::runtime_error("Expected an array of parameters");
-        for (auto p : config) {
-            auto path = p.at("path").get<std::string>();
-            auto value = p.at("default");
+        }
+
+        for (Json parameter : config) {
+            const std::string path = parameter.at("path").get<std::string>();
+            const Json defaultValue = parameter.at("default");
             if (path.size() < 2 || path.front() != '/' || entries.contains(path) ||
-                !p.at("writable").is_boolean() ||
-                (!value.is_boolean() && (!p.at("min").is_number() || !p.at("max").is_number())) ||
-                !valid(p, value))
+                !parameter.at("writable").is_boolean()) {
                 throw std::runtime_error("Invalid or duplicate parameter " + path);
-            p["value"] = value;
-            entries[path] = p;
+            }
+
+            // Only numeric parameters require bounds. Check them before testing the default.
+            if (!defaultValue.is_boolean() &&
+                (!parameter.at("min").is_number() || !parameter.at("max").is_number())) {
+                throw std::runtime_error("Invalid or duplicate parameter " + path);
+            }
+            if (!valid(parameter, defaultValue)) {
+                throw std::runtime_error("Invalid or duplicate parameter " + path);
+            }
+
+            parameter["value"] = defaultValue;
+            entries[path] = parameter;
         }
     }
 
     // Return a copy so HTTP workers can serialize it after releasing the lock.
     Json snapshot() {
-        std::lock_guard lock(mutex);
+        std::lock_guard<std::mutex> lock(mutex);
         return entries;
     }
 
     // Enforce client permissions and return the HTTP status for the PUT request.
     int writeFromClient(const std::string& path, const Json& value) {
-        std::lock_guard lock(mutex);
-        if (!entries.contains(path))
+        std::lock_guard<std::mutex> lock(mutex);
+        if (!entries.contains(path)) {
             return 404;
-        auto& p = entries.at(path);
-        if (!p.at("writable").get<bool>())
+        }
+
+        Json& parameter = entries.at(path);
+        if (!parameter.at("writable").get<bool>()) {
             return 403;
-        if (!valid(p, value))
+        }
+        if (!valid(parameter, value)) {
             return 400;
-        p["value"] = value;
+        }
+
+        parameter["value"] = value;
         return 204;
     }
 
     // Copy only the requested values under one lock for a consistent cycle.
     Json read(const std::vector<std::string>& paths) {
-        std::lock_guard lock(mutex);
+        std::lock_guard<std::mutex> lock(mutex);
         Json values = Json::object();
-        for (const auto& path : paths)
+        for (const std::string& path : paths) {
             values[path] = entries.at(path).at("value");
+        }
         return values;
     }
 
-    // In-process tasks can publish client-read-only values. Validate the entire
-    // batch before changing anything so readers never see a partial update.
+    // Trusted tasks can publish client-read-only values. Keep the same lock across
+    // both passes so invalid batches change nothing and readers see a complete update.
     void publish(const Json& updates) {
-        if (!updates.is_object())
+        if (!updates.is_object()) {
             throw std::invalid_argument("Expected an object keyed by path");
-        std::lock_guard lock(mutex);
-        for (const auto& [path, value] : updates.items()) {
-            if (!entries.contains(path) || !valid(entries.at(path), value))
-                throw std::invalid_argument("Invalid update for " + path);
         }
-        for (const auto& [path, value] : updates.items())
-            entries.at(path).at("value") = value;
+
+        std::lock_guard<std::mutex> lock(mutex);
+        for (Json::const_iterator update = updates.begin(); update != updates.end(); ++update) {
+            const std::string& path = update.key();
+            if (!entries.contains(path) || !valid(entries.at(path), update.value())) {
+                throw std::invalid_argument("Invalid update for " + path);
+            }
+        }
+        for (Json::const_iterator update = updates.begin(); update != updates.end(); ++update) {
+            entries.at(update.key()).at("value") = update.value();
+        }
     }
 };

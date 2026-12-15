@@ -54,7 +54,7 @@ Include `src/tree.hpp` and pass the shared `Tree&` to the task. For example,
 a simple motor task could use the paths above in each cycle.
 
 ```cpp
-const auto values = tree.read({"/motor/run"});
+const Json values = tree.read({"/motor/run"});
 const bool running = values.at("/motor/run").get<bool>();
 tree.publish({{"/motor/rpm", running ? 1200 : 0}});
 ```

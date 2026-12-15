@@ -1,73 +1,140 @@
 #include "control.hpp"
+#include "tree.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <functional>
+#include <stdexcept>
+#include <stop_token>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
 
-using namespace std::chrono_literals;
+namespace {
+constexpr std::chrono::milliseconds period{50};
+constexpr double dt = std::chrono::duration<double>(period).count(); // seconds per cycle
+constexpr double roomTemperature = 20.0;  // °C
+constexpr double heaterPower = 80.0;     // W
+constexpr double heatLoss = 1.0;         // W/K
+constexpr double heatedEquilibrium = roomTemperature + heaterPower / heatLoss;
 
-static std::jthread startThermalControl(Tree& tree, const Json& paths) {
-    // Resolve the thermostat's roles once, before starting the worker.
-    const auto definitions = tree.snapshot();
+struct ThermalPaths {
+    std::string target;
+    std::string actual;
+    std::string heater;
+    std::string band;
+    std::string pid;
+    std::string kp;
+    std::string ki;
+    std::string kd;
+    std::string cp;
+    std::string extra;
     std::vector<std::string> inputs;
-    auto bind = [&](const char* role, bool binary = false) {
-        auto path = paths.at(role).get<std::string>();
-        if (definitions.at(path).at("default").is_boolean() != binary)
-            throw std::runtime_error("Wrong type for " + path);
-        inputs.push_back(path);
-        return path;
-    };
-    const auto target = bind("Target"), actual = bind("Actual"), heater = bind("Heater", true);
-    const auto band = bind("Band"), pid = bind("PID", true);
-    const auto kp = bind("Kp"), ki = bind("Ki"), kd = bind("Kd"), cp = bind("Cp");
+};
 
-    if (definitions.at(cp).at("min") <= 0 || definitions.at(band).at("min") <= 0)
-        throw std::runtime_error("Cp and Band must stay positive");
-    if (definitions.at(actual).at("min") > 20 || definitions.at(actual).at("max") < 100)
-        throw std::runtime_error("Actual must cover 20 to 100 degrees");
-
-    // Copy the resolved paths into the worker. Only the tree is shared with HTTP workers.
-    return std::jthread([=, &tree](std::stop_token stop) {
-        constexpr double dt = 0.05;
-        auto next = std::chrono::steady_clock::now();
-        double integral = 0, rate = 0;
-        while (!stop.stop_requested()) {
-            const auto state = tree.read(inputs);
-            double temperature = state.at(actual), threshold = state.at(band);
-            bool on = state.at(heater);
-            double error = state.at(target).get<double>() - temperature;
-            double signal = error;
-            if (state.at(pid).get<bool>()) {
-                // Limit integral buildup and use the measured temperature rate for D
-                // so a target change alone cannot cause a derivative spike.
-                integral = std::clamp(integral + error * dt * state.at(ki).get<double>(),
-                                      -threshold, threshold);
-                signal = state.at(kp).get<double>() * error + integral -
-                         state.at(kd).get<double>() * rate;
-            } else {
-                integral = 0;
-            }
-            // Hysteresis keeps the previous heater state between the two thresholds.
-            if (signal >= threshold)
-                on = true;
-            else if (signal <= -threshold)
-                on = false;
-
-            // 80 W heater, 1 W/K cooling to a 20 °C room.
-            const double equilibrium = on ? 100.0 : 20.0;
-            // At 1 W/K the time constant in seconds equals Cp in J/K.
-            // expm1 preserves precision for small steps toward equilibrium.
-            const double fraction = -std::expm1(-dt / state.at(cp).get<double>());
-            const double updated = std::lerp(temperature, equilibrium, fraction);
-            rate = (updated - temperature) / dt;
-            tree.publish({{actual, updated}, {heater, on}, {dummy, on}});
-            // Advance the previous deadline so computation time does not accumulate as drift.
-            next += 50ms;
-            std::this_thread::sleep_until(next);
-        }
-    });
+// Resolve each role once at startup. Only the thermostat knows which roles it needs.
+std::string resolvePath(const Json& definitions, const Json& mapping, const char* role,
+                        bool expectsBoolean = false) {
+    const std::string path = mapping.at(role).get<std::string>();
+    if (definitions.at(path).at("default").is_boolean() != expectsBoolean) {
+        throw std::runtime_error("Wrong type for " + path);
+    }
+    return path;
 }
+
+ThermalPaths resolveThermalPaths(const Json& definitions, const Json& mapping) {
+    ThermalPaths paths;
+    paths.target = resolvePath(definitions, mapping, "Target");
+    paths.actual = resolvePath(definitions, mapping, "Actual");
+    paths.heater = resolvePath(definitions, mapping, "Heater", true);
+    paths.band = resolvePath(definitions, mapping, "Band");
+    paths.pid = resolvePath(definitions, mapping, "PID", true);
+    paths.kp = resolvePath(definitions, mapping, "Kp");
+    paths.ki = resolvePath(definitions, mapping, "Ki");
+    paths.kd = resolvePath(definitions, mapping, "Kd");
+    paths.cp = resolvePath(definitions, mapping, "Cp");
+    paths.extra = resolvePath(definitions, mapping, "Extra");
+
+    // Check the allowed ranges so later client writes cannot invalidate the model.
+    if (definitions.at(paths.cp).at("min") <= 0 || definitions.at(paths.band).at("min") <= 0) {
+        throw std::runtime_error("Cp and Band must stay positive");
+    }
+    const Json& temperature = definitions.at(paths.actual);
+    if (temperature.at("min") > roomTemperature || temperature.at("max") < heatedEquilibrium) {
+        throw std::runtime_error("Actual must cover 20 to 100 degrees");
+    }
+
+    // Build the list once for the single, consistent read at the start of each cycle.
+    paths.inputs = {paths.target, paths.actual, paths.heater, paths.band, paths.pid,
+                    paths.kp, paths.ki, paths.kd, paths.cp};
+    return paths;
+}
+
+// Solve Cp * dT/dt = power - heatLoss * (T - roomTemperature) over one step.
+// With constant heater power and heat capacity Cp (J/K), T approaches equilibrium
+// exponentially. expm1 retains precision for small steps and lerp interpolates in °C.
+double advanceTemperature(double temperature, bool heaterOn, double Cp) {
+    const double equilibrium = heaterOn ? heatedEquilibrium : roomTemperature;
+    const double timeConstant = Cp / heatLoss; // seconds
+    const double fraction = -std::expm1(-dt / timeConstant);
+    return std::lerp(temperature, equilibrium, fraction);
+}
+
+void runThermalControl(std::stop_token stop, Tree& tree, const ThermalPaths& paths) {
+    std::chrono::steady_clock::time_point nextDeadline = std::chrono::steady_clock::now();
+    double integral = 0.0;        // Integral contribution to the switching signal (°C).
+    double temperatureRate = 0.0; // Measured change over the previous step (°C/s).
+
+    while (!stop.stop_requested()) {
+        const Json state = tree.read(paths.inputs);
+        const double target = state.at(paths.target).get<double>();
+        const double temperature = state.at(paths.actual).get<double>();
+        const double band = state.at(paths.band).get<double>();
+        const double Cp = state.at(paths.cp).get<double>();
+        bool heaterOn = state.at(paths.heater).get<bool>();
+
+        // Positive error calls for heat. Both modes use the same on/off switch.
+        const double error = target - temperature;
+        double signal = error;
+        if (state.at(paths.pid).get<bool>()) {
+            const double Kp = state.at(paths.kp).get<double>(); // dimensionless
+            const double Ki = state.at(paths.ki).get<double>(); // 1/s
+            const double Kd = state.at(paths.kd).get<double>(); // s
+
+            // Limit integral buildup. Differentiate the measurement so a target
+            // change alone cannot cause a spike in the derivative term.
+            integral = std::clamp(integral + error * dt * Ki, -band, band);
+            signal = Kp * error + integral - Kd * temperatureRate;
+        } else {
+            integral = 0.0;
+        }
+
+        // Inside the hysteresis band, retain the previous heater state.
+        if (signal >= band) {
+            heaterOn = true;
+        } else if (signal <= -band) {
+            heaterOn = false;
+        }
+
+        const double updated = advanceTemperature(temperature, heaterOn, Cp);
+        temperatureRate = (updated - temperature) / dt;
+        tree.publish({{paths.actual, updated}, {paths.heater, heaterOn}, {paths.extra, updated * 2.0}});
+
+        // Advance the previous deadline so computation time does not accumulate as drift.
+        nextDeadline += period;
+        std::this_thread::sleep_until(nextDeadline);
+    }
+}
+} // namespace
+
 std::jthread startControl(Tree& tree, const Json& controller) {
-    if (controller.at("type") == "thermal")
-        return startThermalControl(tree, controller.at("paths"));
-    throw std::runtime_error("Unknown controller type");
+    if (controller.at("type") != "thermal") {
+        throw std::runtime_error("Unknown controller type");
+    }
+
+    ThermalPaths paths = resolveThermalPaths(tree.snapshot(), controller.at("paths"));
+    // jthread supplies the stop token. It owns the moved paths and borrows the
+    // caller's tree through std::ref so HTTP and control use the same values.
+    return std::jthread(runThermalControl, std::ref(tree), std::move(paths));
 }

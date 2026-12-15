@@ -73,7 +73,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.write(paths["Target"], 50), 204)
         time.sleep(0.2)
         state = self.read()
-        self.assertEqual(set(state), set(paths.values()))
+        self.assertEqual(set(state), set(renamed.values()))
         self.assertTrue(state[paths["Heater"]])
         self.assertGreater(state[paths["Actual"]], 20)
         self.assertEqual(self.write(paths["Target"], 20), 204)
@@ -102,6 +102,26 @@ class ServerTest(unittest.TestCase):
         time.sleep(0.3)
         self.assertTrue(self.read()["/thermal/Heater"])
         self.assertGreater(self.read()["/thermal/Actual"], state["/thermal/Actual"])
+
+    def test_switch_from_pid_to_bang_bang(self):
+        # Zero PID gains keep the initially cold heater off despite a positive error.
+        config = json.loads(Path("parameters.json").read_text())
+        paths = config["controller"]["paths"]
+        defaults = {paths["PID"]: True, paths["Kp"]: 0, paths["Ki"]: 0, paths["Kd"]: 0}
+        for parameter in config["parameters"]:
+            if parameter["path"] in defaults:
+                parameter["default"] = defaults[parameter["path"]]
+        self.start(config)
+        time.sleep(0.2)
+        state = self.read()
+        self.assertFalse(state[paths["Heater"]])
+        self.assertEqual(state[paths["Actual"]], 20)
+
+        self.assertEqual(self.write(paths["PID"], False), 204)
+        time.sleep(0.2)
+        state = self.read()
+        self.assertTrue(state[paths["Heater"]])
+        self.assertGreater(state[paths["Actual"]], 20)
 
     def test_parallel_access(self):
         self.start()
